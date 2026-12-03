@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "GitHub Markdown PDF",
+  "version": "0.1.0",
+  "description": "Export Markdown files from GitHub repositories as beautifully formatted PDFs, with relative images properly resolved.",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "GitHub Markdown PDF"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "tabs",
+    "storage",
+    "downloads"
+  ],
+  "host_permissions": [
+    "https://github.com/*",
+    "https://api.github.com/*",
+    "https://raw.githubusercontent.com/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none';"
+  }
+}
