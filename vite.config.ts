@@ -1,26 +1,32 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
-import { readFileSync, writeFileSync, rmSync } from 'fs';
+import { readdirSync, readFileSync, writeFileSync, rmSync } from 'fs';
 
 // Vite preserves the directory structure of HTML entry points relative to
-// the project root. Since our HTML lives at src/popup.html, Vite emits
-// dist/src/popup.html with "../" relative URLs. We move it to dist/popup.html,
-// rewrite "../" -> "./" for the extension root, and remove dist/src/.
+// the project root. Since our HTML entries live at src/*.html, Vite emits
+// dist/src/*.html with "../" relative URLs. We move every emitted HTML file
+// to dist/*.html, rewrite "../" -> "./", and remove dist/src/.
 function chromeExtensionHtml(): Plugin {
   return {
     name: 'chrome-extension-html',
     writeBundle(options) {
       const outDir = options.dir ?? resolve(__dirname, 'dist');
-      const srcHtmlPath = resolve(outDir, 'src/popup.html');
-      const destHtmlPath = resolve(outDir, 'popup.html');
+      const srcOutDir = resolve(outDir, 'src');
 
-      const html = readFileSync(srcHtmlPath, 'utf-8').replace(
-        /(src|href)="\.\.\//g,
-        '$1="./',
-      );
-      writeFileSync(destHtmlPath, html, 'utf-8');
-      rmSync(resolve(outDir, 'src'), { recursive: true, force: true });
+      try {
+        const entries = readdirSync(srcOutDir);
+        for (const entry of entries) {
+          if (!entry.endsWith('.html')) continue;
+          const html = readFileSync(resolve(srcOutDir, entry), 'utf-8').replace(
+            /(src|href)="\.\.\//g,
+            '$1="./',
+          );
+          writeFileSync(resolve(outDir, entry), html, 'utf-8');
+        }
+      } finally {
+        rmSync(srcOutDir, { recursive: true, force: true });
+      }
     },
   };
 }
@@ -40,6 +46,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         popup: resolve(__dirname, 'src/popup.html'),
+        offscreen: resolve(__dirname, 'src/offscreen.html'),
         background: resolve(__dirname, 'src/background/service-worker.ts'),
       },
       output: {

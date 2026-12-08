@@ -13,8 +13,19 @@ import type { PdfSettings } from '@/types';
  * The CSS is generated as a function (not a static file) so settings like
  * theme and code style can be applied without a build step.
  */
-export function buildPdfStyles(settings: PdfSettings): string {
+export interface PdfStylesOptions {
+  /** Cap image height so single images never span across page breaks. */
+  maxImageHeightPx?: number;
+  /** When true, wraps long code lines instead of horizontal scroll clipping. */
+  pdfMode?: boolean;
+}
+
+export function buildPdfStyles(
+  settings: PdfSettings,
+  options: PdfStylesOptions = {},
+): string {
   const isDark = settings.theme === 'dark';
+  const { maxImageHeightPx, pdfMode = false } = options;
 
   // Core colour tokens for light/dark switching.
   const colors = isDark
@@ -142,10 +153,15 @@ ul, ol {
 li { margin: 0.25em 0; }
 li > ul, li > ol { margin-top: 0.25em; margin-bottom: 0; }
 
+#pdf-stage > :first-child {
+  margin-top: 0;
+}
+
 /* Task lists */
+ul li.task-list-item,
 ul li:has(> input[type="checkbox"]) {
   list-style: none;
-  margin-left: -1.5em;
+  margin-left: -1.4em;
 }
 input[type="checkbox"] {
   margin-right: 0.4em;
@@ -187,7 +203,7 @@ pre {
   border: 1px solid ${colors.preBorder};
   border-radius: 6px;
   padding: 1em;
-  overflow-x: auto;
+  ${pdfMode ? 'white-space: pre-wrap; word-break: break-word; overflow-x: visible;' : 'overflow-x: auto;'}
   margin: 0 0 1em;
   page-break-inside: avoid;
 }
@@ -211,6 +227,8 @@ tbody tr:nth-child(even) { background: ${colors.tableRowAlt}; }
 /* ─── Images ─────────────────────────────────────────────────────────────── */
 img {
   max-width: 100%;
+  ${maxImageHeightPx ? `max-height: ${maxImageHeightPx}px;` : ''}
+  width: auto;
   height: auto;
   vertical-align: middle;
   margin: 0.4em 0;
@@ -276,20 +294,49 @@ img {
 
 /* ─── Table of Contents ──────────────────────────────────────────────────── */
 .pdf-toc {
-  margin-bottom: 2em;
-  padding: 1em;
+  margin-bottom: 1.5em;
+  padding: 1em 1.25em;
   border: 1px solid ${colors.border};
   border-radius: 6px;
   background: ${colors.surface};
-  page-break-after: always;
 }
-.pdf-toc h2 { margin-top: 0; border: none; }
-.pdf-toc ol { padding-left: 1.5em; }
-.pdf-toc li { margin: 0.3em 0; }
-.pdf-toc a { color: ${colors.link}; }
+.pdf-toc h2 { margin-top: 0; margin-bottom: 0.6em; border: none; font-size: 1.15em; }
+.pdf-toc-list {
+  list-style: none;
+  padding-left: 0;
+  margin: 0;
+}
+.pdf-toc-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0.28em 0;
+  font-size: 0.92em;
+}
+.pdf-toc-item--level-2 { padding-left: 1em; }
+.pdf-toc-item--level-3 { padding-left: 2em; color: ${colors.textMuted}; }
+.pdf-toc-title {
+  color: ${colors.link};
+  flex: 1;
+  min-width: 0;
+}
+.pdf-toc-page {
+  color: ${colors.textMuted};
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 0.85em;
+  flex-shrink: 0;
+}
 
 /* ─── Page break utilities ───────────────────────────────────────────────── */
 .page-break { page-break-before: always; }
+.pdf-page-spacer {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
+}
 
 /* ─── Code theme ─────────────────────────────────────────────────────────── */
 ${codeThemeStyle}

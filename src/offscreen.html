@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>GitHub Markdown PDF Offscreen Renderer</title>
+    <style id="pdf-base-reset">
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+      }
+      #pdf-stage {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+    </style>
+    <style id="pdf-styles"></style>
+  </head>
+  <body>
+    <div id="pdf-stage"></div>
+    <script type="module" src="./offscreen/offscreen.ts"></script>
+  </body>
+</html>

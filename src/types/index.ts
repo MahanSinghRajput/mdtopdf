@@ -143,22 +143,83 @@ export const DEFAULT_PDF_SETTINGS: PdfSettings = {
   filenameFormat: 'repo-path',
 };
 
-// Message types for popup ↔ service worker communication.
+export interface PdfGenerationInput {
+  owner: string;
+  repo: string;
+  branch: string;
+  filePath: string;
+  settings: PdfSettings;
+}
+
+export interface PdfGenerationResult {
+  filename: string;
+  dataUrl: string;
+  pageCount: number;
+  totalImages: number;
+  resolvedImages: number;
+  imageWarnings: ImageWarning[];
+}
+
+export interface ExportFileSuccess {
+  success: true;
+  filename: string;
+  pageCount: number;
+  totalImages: number;
+  resolvedImages: number;
+  imageWarnings: ImageWarning[];
+}
+
+export interface ExportFileFailure {
+  success: false;
+  filename: string;
+  error: string;
+}
+
+export type ExportFileResponse = ExportFileSuccess | ExportFileFailure;
+
+// Message types for popup ↔ service worker ↔ offscreen communication.
 export type MessageType =
   | 'GET_ACTIVE_TAB_URL'
-  | 'DOWNLOAD_PDF';
+  | 'DOWNLOAD_PDF'
+  | 'EXPORT_FILE'
+  | 'OFFSCREEN_PING'
+  | 'OFFSCREEN_RENDER_PDF';
 
 export interface GetActiveTabUrlMessage {
+  target?: 'background';
   type: 'GET_ACTIVE_TAB_URL';
 }
 
 export interface DownloadPdfMessage {
+  target?: 'background';
   type: 'DOWNLOAD_PDF';
   dataUrl: string;
   filename: string;
 }
 
-export type ExtensionMessage = GetActiveTabUrlMessage | DownloadPdfMessage;
+export interface ExportFileMessage {
+  target: 'background';
+  type: 'EXPORT_FILE';
+  payload: PdfGenerationInput;
+}
+
+export interface OffscreenPingMessage {
+  target: 'offscreen';
+  type: 'OFFSCREEN_PING';
+}
+
+export interface OffscreenRenderPdfMessage {
+  target: 'offscreen';
+  type: 'OFFSCREEN_RENDER_PDF';
+  payload: PdfGenerationInput;
+}
+
+export type ExtensionMessage =
+  | GetActiveTabUrlMessage
+  | DownloadPdfMessage
+  | ExportFileMessage
+  | OffscreenPingMessage
+  | OffscreenRenderPdfMessage;
 
 export interface GetActiveTabUrlResponse {
   url: string | null;
@@ -168,3 +229,7 @@ export interface DownloadPdfResponse {
   success: boolean;
   error?: string;
 }
+
+export type OffscreenRenderPdfResponse =
+  | { success: true; result: PdfGenerationResult }
+  | { success: false; error: string };

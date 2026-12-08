@@ -3,6 +3,7 @@ import { useActiveTabContext } from './hooks/useActiveTabContext';
 import { useSettings } from './hooks/useSettings';
 import { useRepoTree } from './hooks/useRepoTree';
 import { useSelection } from './hooks/useSelection';
+import { usePdfExport } from './hooks/usePdfExport';
 import { Header } from './components/Header';
 import { RepoInput } from './components/RepoInput';
 import { RepoInfo } from './components/RepoInfo';
@@ -35,6 +36,7 @@ export function App() {
   });
 
   const selection = useSelection();
+  const pdfExport = usePdfExport();
 
   // Resolve the branch we're actually on (may be fetched from API).
   const resolvedBranch =
@@ -61,22 +63,24 @@ export function App() {
     setManualRepo(parsed);
     setShowRepoInput(false);
     selection.clearAll();
+    pdfExport.resetFeedback();
   }
 
   function handleChangeRepo() {
     setManualRepo(null);
     setShowRepoInput(true);
     selection.clearAll();
+    pdfExport.resetFeedback();
   }
 
-  // Placeholder until Phase 5 (PDF generation).
-  function handleExport(files: MarkdownFile[]) {
-    console.log(
-      '[Phase 5 stub] Export requested for:',
-      files.map((f) => f.path),
-    );
-    alert(
-      `PDF export coming in Phase 5.\n\nFiles queued:\n${files.map((f) => f.path).join('\n')}`,
+  async function handleExport(files: MarkdownFile[]) {
+    if (!activeRepo || !resolvedBranch || files.length === 0) return;
+    await pdfExport.exportFiles(
+      activeRepo.owner,
+      activeRepo.repo,
+      resolvedBranch,
+      files,
+      settings,
     );
   }
 
@@ -209,10 +213,47 @@ export function App() {
             </div>
           )}
 
+          {pdfExport.feedback.status === 'exporting' && (
+            <Banner
+              type="info"
+              message={`Generating PDF (${pdfExport.feedback.completed + 1}/${pdfExport.feedback.total})…`}
+              detail={pdfExport.feedback.currentFile}
+            />
+          )}
+
+          {pdfExport.feedback.status === 'done' && (
+            <Banner
+              type={pdfExport.feedback.failedCount > 0 ? 'warning' : 'success'}
+              message={
+                pdfExport.feedback.exportedCount === 1
+                  ? `Downloaded ${pdfExport.feedback.lastFilename} (${pdfExport.feedback.lastPageCount} page${pdfExport.feedback.lastPageCount === 1 ? '' : 's'})`
+                  : `Downloaded ${pdfExport.feedback.exportedCount} PDF${pdfExport.feedback.exportedCount === 1 ? '' : 's'}${pdfExport.feedback.failedCount > 0 ? `, ${pdfExport.feedback.failedCount} failed` : ''}`
+              }
+              detail={
+                pdfExport.feedback.failedCount > 0
+                  ? pdfExport.feedback.failedMessages[0]
+                  : pdfExport.feedback.imageWarnings.length > 0
+                    ? `${pdfExport.feedback.imageWarnings.length} image warning${pdfExport.feedback.imageWarnings.length === 1 ? '' : 's'} (fallback used)`
+                    : undefined
+              }
+              onDismiss={pdfExport.resetFeedback}
+            />
+          )}
+
+          {pdfExport.feedback.status === 'error' && (
+            <Banner
+              type="error"
+              message="PDF export failed"
+              detail={pdfExport.feedback.message}
+              onDismiss={pdfExport.resetFeedback}
+            />
+          )}
+
           <ExportBar
             allFiles={allFiles}
             selectedFiles={selectedFiles}
             onExport={handleExport}
+            exporting={pdfExport.isExporting}
             currentFile={currentFile}
           />
 

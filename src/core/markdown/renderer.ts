@@ -52,6 +52,22 @@ export interface RenderedMarkdownWithAssets extends RenderedMarkdown {
 }
 
 /**
+ * Tag <li> items containing task checkboxes with `.task-list-item` so renderers
+ * that lack CSS `:has()` support (such as html2canvas) hide bullet markers cleanly.
+ */
+function markTaskListItems(html: string): string {
+  const container = document.createElement('div');
+  container.innerHTML = html;
+  container.querySelectorAll('li').forEach((li) => {
+    const first = li.firstElementChild;
+    if (first && first.tagName === 'INPUT' && first.getAttribute('type') === 'checkbox') {
+      li.classList.add('task-list-item');
+    }
+  });
+  return container.innerHTML;
+}
+
+/**
  * Synchronous Markdown → safe, highlighted HTML (without asset resolution).
  */
 export function renderMarkdown(
@@ -61,7 +77,7 @@ export function renderMarkdown(
   const { highlight = true } = options;
 
   const rawHtml = parseMarkdown(markdown);
-  const safeHtml = sanitizeHtml(rawHtml);
+  const safeHtml = markTaskListItems(sanitizeHtml(rawHtml));
   const finalHtml = highlight ? applyCodeHighlighting(safeHtml) : safeHtml;
 
   return { html: finalHtml };
@@ -87,7 +103,7 @@ export async function renderMarkdownWithAssets(
   } = options;
 
   const rawHtml = parseMarkdown(markdown);
-  const safeHtml = sanitizeHtml(rawHtml);
+  const safeHtml = markTaskListItems(sanitizeHtml(rawHtml));
 
   const linkedHtml = resolveLinksInHtml(safeHtml, {
     owner,
