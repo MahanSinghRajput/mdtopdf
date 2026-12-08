@@ -46,6 +46,13 @@ export function useRepoTree({ owner, repo, branch }: UseRepoTreeOptions): UseRep
   useEffect(() => {
     // Cancel any previous in-flight fetch.
     abortRef.current?.abort();
+
+    // Do not call GitHub API when no repository is active.
+    if (!owner || !repo) {
+      setState({ status: 'idle' });
+      return;
+    }
+
     const controller = new AbortController();
     abortRef.current = controller;
 

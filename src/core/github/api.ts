@@ -15,7 +15,7 @@ import type {
   MarkdownFile,
   RepoTree,
 } from '@/types';
-import { isMarkdownPath } from './parser';
+import { buildRawGitHubUrl, isMarkdownPath } from './parser';
 
 const API_BASE = 'https://api.github.com';
 
@@ -52,13 +52,14 @@ async function apiFetch<T>(path: string, signal?: AbortSignal): Promise<T> {
       (body as { message?: string }).message ??
       `GitHub API error ${response.status}`;
 
-    if (isRateLimit && response.status === 403) {
-      // Distinguish rate-limit 403 from auth/permission 403.
+    if (isRateLimit) {
       const rateLimitRemaining = response.headers.get('X-RateLimit-Remaining');
-      if (rateLimitRemaining === '0') {
+      const rateLimitReset = response.headers.get('X-RateLimit-Reset');
+      if (response.status === 429 || rateLimitRemaining === '0') {
+        const resetText = formatRateLimitReset(rateLimitReset);
         throw new GitHubApiError(
-          'GitHub API rate limit reached. Wait an hour or add a personal access token.',
-          403,
+          `GitHub API rate limit reached${resetText}.`,
+          response.status,
           true,
         );
       }
@@ -66,7 +67,7 @@ async function apiFetch<T>(path: string, signal?: AbortSignal): Promise<T> {
 
     if (response.status === 404) {
       throw new GitHubApiError(
-        `Repository not found, or the branch/path doesn't exist.`,
+        'Repository not found, private, or the branch/path does not exist.',
         404,
       );
     }
@@ -75,6 +76,18 @@ async function apiFetch<T>(path: string, signal?: AbortSignal): Promise<T> {
   }
 
   return response.json() as Promise<T>;
+}
+
+function formatRateLimitReset(resetHeader: string | null): string {
+  if (!resetHeader) return ' — try again later';
+  const epochSeconds = Number(resetHeader);
+  if (!Number.isFinite(epochSeconds) || epochSeconds <= 0) return '';
+  const resetDate = new Date(epochSeconds * 1000);
+  const timeStr = resetDate.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return ` (resets around ${timeStr})`;
 }
 
 /**
@@ -86,7 +99,10 @@ export async function fetchRepoInfo(
   repo: string,
   signal?: AbortSignal,
 ): Promise<GitHubRepoInfo> {
-  return apiFetch<GitHubRepoInfo>(`/repos/${owner}/${repo}`, signal);
+  return apiFetch<GitHubRepoInfo>(
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
+    signal,
+  );
 }
 
 /**
@@ -106,7 +122,7 @@ export async function fetchRepoTree(
   signal?: AbortSignal,
 ): Promise<RepoTree> {
   const treeResponse = await apiFetch<GitHubTreeResponse>(
-    `/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`,
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
     signal,
   );
 
@@ -151,9 +167,15 @@ async function fetchTreeViaContents(
 
   while (queue.length > 0 && requestCount < CONTENTS_FALLBACK_REQUEST_CAP) {
     const dirPath = queue.shift()!;
-    const apiPath = dirPath
-      ? `/repos/${owner}/${repo}/contents/${dirPath}?ref=${branch}`
-      : `/repos/${owner}/${repo}/contents?ref=${branch}`;
+    const encodedOwner = encodeURIComponent(owner);
+    const encodedRepo = encodeURIComponent(repo);
+    const encodedBranch = encodeURIComponent(branch);
+    const encodedDir = dirPath
+      ? dirPath.split('/').map(encodeURIComponent).join('/')
+      : '';
+    const apiPath = encodedDir
+      ? `/repos/${encodedOwner}/${encodedRepo}/contents/${encodedDir}?ref=${encodedBranch}`
+      : `/repos/${encodedOwner}/${encodedRepo}/contents?ref=${encodedBranch}`;
 
     requestCount++;
 
@@ -193,8 +215,7 @@ export async function fetchRawMarkdown(
   filePath: string,
   signal?: AbortSignal,
 ): Promise<string> {
-  const encoded = filePath.split('/').map(encodeURIComponent).join('/');
-  const url = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${encoded}`;
+  const url = buildRawGitHubUrl(owner, repo, branch, filePath);
 
   const response = await fetch(url, { signal });
 

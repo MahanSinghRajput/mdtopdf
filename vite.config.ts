@@ -1,26 +1,26 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
-import { copyFileSync, mkdirSync } from 'fs';
+import { readFileSync, writeFileSync, rmSync } from 'fs';
 
 // Vite preserves the directory structure of HTML entry points relative to
-// the project root. Since our HTML lives at src/popup.html, the output is
-// dist/src/popup.html — but Chrome extension manifests expect dist/popup.html.
-// This hook copies the file to the flat location after the bundle is written.
+// the project root. Since our HTML lives at src/popup.html, Vite emits
+// dist/src/popup.html with "../" relative URLs. We move it to dist/popup.html,
+// rewrite "../" -> "./" for the extension root, and remove dist/src/.
 function chromeExtensionHtml(): Plugin {
   return {
     name: 'chrome-extension-html',
     writeBundle(options) {
-      const outDir = options.dir ?? 'dist';
-      try {
-        // Copy src/popup.html → dist/popup.html
-        copyFileSync(
-          resolve(__dirname, outDir, 'src/popup.html'),
-          resolve(__dirname, outDir, 'popup.html'),
-        );
-      } catch {
-        // If the source doesn't exist the build already failed; ignore here.
-      }
+      const outDir = options.dir ?? resolve(__dirname, 'dist');
+      const srcHtmlPath = resolve(outDir, 'src/popup.html');
+      const destHtmlPath = resolve(outDir, 'popup.html');
+
+      const html = readFileSync(srcHtmlPath, 'utf-8').replace(
+        /(src|href)="\.\.\//g,
+        '$1="./',
+      );
+      writeFileSync(destHtmlPath, html, 'utf-8');
+      rmSync(resolve(outDir, 'src'), { recursive: true, force: true });
     },
   };
 }

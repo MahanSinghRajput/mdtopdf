@@ -26,12 +26,12 @@ export function App() {
   const detectedRepo = tabContext.state === 'github' ? tabContext.parsed : null;
   const activeRepo = manualRepo ?? detectedRepo;
 
-  // Only fetch if we have a valid repo context.
-  const treeEnabled = activeRepo !== null;
+  // Fetch tree only when an active repository is selected and not editing URL.
+  const shouldLoadTree = activeRepo !== null && !showRepoInput;
   const { state: treeState, reload } = useRepoTree({
-    owner: activeRepo?.owner ?? '',
-    repo: activeRepo?.repo ?? '',
-    branch: activeRepo?.branch ?? null,
+    owner: shouldLoadTree ? activeRepo.owner : '',
+    repo: shouldLoadTree ? activeRepo.repo : '',
+    branch: shouldLoadTree ? activeRepo.branch : null,
   });
 
   const selection = useSelection();
@@ -49,6 +49,13 @@ export function App() {
     /\.(md|markdown)$/i.test(activeRepo.filePath)
       ? { path: activeRepo.filePath, sha: '', size: 0 }
       : undefined;
+
+  // Auto-expand the folder containing the active file or directory URL.
+  const initialExpandedPath =
+    activeRepo?.dirPath ??
+    (activeRepo?.filePath && activeRepo.filePath.includes('/')
+      ? activeRepo.filePath.slice(0, activeRepo.filePath.lastIndexOf('/'))
+      : null);
 
   function handleRepoDetected(parsed: ParsedGitHubUrl) {
     setManualRepo(parsed);
@@ -73,11 +80,15 @@ export function App() {
     );
   }
 
+  const headerContext = activeRepo
+    ? { ...activeRepo, branch: resolvedBranch }
+    : null;
+
   if (view === 'settings') {
     return (
       <div className="flex flex-col h-full">
         <Header
-          repoContext={activeRepo}
+          repoContext={headerContext}
           onSettingsClick={() => setView('main')}
         />
         <SettingsPanel
@@ -106,9 +117,7 @@ export function App() {
         <Header repoContext={null} onSettingsClick={() => setView('settings')} />
         <RepoInput
           onRepoDetected={handleRepoDetected}
-          initialUrl={
-            tabContext.state === 'outside-github' ? (tabContext.url ?? '') : ''
-          }
+          initialUrl=""
         />
       </div>
     );
@@ -125,7 +134,7 @@ export function App() {
   return (
     <div className="flex flex-col h-full">
       <Header
-        repoContext={activeRepo}
+        repoContext={headerContext}
         onSettingsClick={() => setView('settings')}
       />
       <RepoInfo
@@ -143,7 +152,6 @@ export function App() {
       )}
 
       {/* Loading states */}
-      {!treeEnabled && null}
       {treeState.status === 'loading' && (
         <LoadingState
           message={
@@ -161,7 +169,7 @@ export function App() {
             <Banner
               type="warning"
               message="GitHub API rate limit reached"
-              detail="Unauthenticated requests are limited to 60/hour. Wait or add a token in a future version."
+              detail="Unauthenticated requests are limited to 60/hour. Wait for the window to reset before retrying."
             />
           )}
           <ErrorState
@@ -192,8 +200,11 @@ export function App() {
                 allFiles={treeState.files}
                 selected={selection.selected}
                 onToggle={selection.toggle}
+                onSelectMany={selection.selectMany}
+                onDeselectMany={selection.deselectMany}
                 onSelectAll={selection.selectAll}
                 onClearAll={selection.clearAll}
+                initialExpandedPath={initialExpandedPath}
               />
             </div>
           )}
@@ -212,6 +223,7 @@ export function App() {
               repo={activeRepo.repo}
               branch={treeState.resolvedBranch}
               filePath={currentFile.path}
+              settings={settings}
             />
           )}
         </>

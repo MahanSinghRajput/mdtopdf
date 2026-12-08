@@ -18,6 +18,8 @@ export interface ParsedGitHubUrl {
   branch: string | null;
   /** The file path if on a blob URL, e.g. "docs/README.md". */
   filePath: string | null;
+  /** The directory path if on a tree subpath URL, e.g. "docs" or "docs/api". */
+  dirPath: string | null;
   /** The page type inferred from the URL structure. */
   pageType: 'repo' | 'blob' | 'tree' | 'unknown';
 }
@@ -91,6 +93,26 @@ export interface TreeNode {
 }
 
 export type ExportStatus = 'idle' | 'processing' | 'done' | 'error';
+
+export interface ImageWarning {
+  /** Original src attribute found in the Markdown/HTML. */
+  originalSrc: string;
+  /** Resolved fetch URL, if resolution succeeded. */
+  resolvedUrl?: string;
+  /** Human-readable reason the image could not be embedded. */
+  reason: string;
+}
+
+export interface ImageResolutionResult {
+  /** HTML with resolved images embedded as data URLs (or fallback placeholders). */
+  html: string;
+  /** Total <img> elements found in the document. */
+  totalImages: number;
+  /** Number of images successfully embedded or verified ready. */
+  resolvedCount: number;
+  /** Warnings for images that failed to fetch, decode, or had unsupported formats. */
+  warnings: ImageWarning[];
+}
 
 export interface ExportJob {
   file: MarkdownFile;

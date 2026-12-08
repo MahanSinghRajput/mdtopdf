@@ -212,9 +212,32 @@ tbody tr:nth-child(even) { background: ${colors.tableRowAlt}; }
 img {
   max-width: 100%;
   height: auto;
-  display: block;
-  margin: 0.5em auto;
+  vertical-align: middle;
+  margin: 0.4em 0;
   page-break-inside: avoid;
+}
+
+.md-image-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0.65em 0.9em;
+  margin: 0.6em 0;
+  border: 1px dashed ${colors.border};
+  border-radius: 6px;
+  background: ${colors.surface};
+  color: ${colors.textMuted};
+  font-size: 0.85em;
+  page-break-inside: avoid;
+}
+.md-image-fallback-title {
+  font-weight: 600;
+  color: ${colors.text};
+}
+.md-image-fallback-src {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 0.9em;
+  word-break: break-all;
 }
 
 /* ─── GitHub Alerts ──────────────────────────────────────────────────────── */

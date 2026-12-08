@@ -7,29 +7,30 @@ interface FileExplorerProps {
   allFiles: MarkdownFile[];
   selected: Set<string>;
   onToggle: (path: string) => void;
+  onSelectMany: (paths: string[]) => void;
+  onDeselectMany: (paths: string[]) => void;
   onSelectAll: (files: MarkdownFile[]) => void;
   onClearAll: () => void;
+  /** Optional directory path (or file path) to expand automatically, e.g. "docs/api". */
+  initialExpandedPath?: string | null;
 }
 
 /**
  * Hierarchical Markdown file explorer.
  *
- * Shows a folder tree with expand/collapse. When the user types in the
- * search box the tree collapses into a flat filtered list of matching files.
- *
- * Design decisions:
- * - No third-party tree library — the structure is simple enough.
- * - Folders are auto-expanded when search is active.
- * - "Select all" selects all *filtered* files, not the global set, so
- *   users can search then select a subset easily.
+ * Shows a folder tree with expand/collapse and per-folder checkboxes.
+ * When a search query is entered, switches to a flat list showing full paths.
  */
 export function FileExplorer({
   tree,
   allFiles,
   selected,
   onToggle,
+  onSelectMany,
+  onDeselectMany,
   onSelectAll,
   onClearAll,
+  initialExpandedPath,
 }: FileExplorerProps) {
   const [query, setQuery] = useState('');
   const searchId = useId();
@@ -37,13 +38,25 @@ export function FileExplorer({
   const isSearching = query.trim().length > 0;
   const visibleNodes = isSearching ? searchTree(tree, query) : tree;
   const visibleFiles: MarkdownFile[] = isSearching
-    ? (visibleNodes.filter((n) => n.file).map((n) => n.file!) as MarkdownFile[])
+    ? visibleNodes.filter((n): n is TreeNode & { file: MarkdownFile } => Boolean(n.file)).map((n) => n.file)
     : allFiles;
 
+  const visibleSelectedCount = visibleFiles.filter((f) => selected.has(f.path)).length;
   const allVisibleSelected =
-    visibleFiles.length > 0 && visibleFiles.every((f) => selected.has(f.path));
+    visibleFiles.length > 0 && visibleSelectedCount === visibleFiles.length;
+  const someVisibleSelected = visibleSelectedCount > 0 && !allVisibleSelected;
 
   function handleSelectAllToggle() {
+    if (isSearching) {
+      const visiblePaths = visibleFiles.map((f) => f.path);
+      if (allVisibleSelected) {
+        onDeselectMany(visiblePaths);
+      } else {
+        onSelectMany(visiblePaths);
+      }
+      return;
+    }
+
     if (allVisibleSelected) {
       onClearAll();
     } else {
@@ -60,42 +73,48 @@ export function FileExplorer({
           <input
             id={searchId}
             type="search"
-            placeholder="Search files…"
+            placeholder="Search Markdown files…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search Markdown files"
             className="w-full pl-8 pr-3 py-1.5 text-sm rounded border border-border bg-white text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent"
           />
         </div>
 
         <div className="flex items-center justify-between">
           <button
+            type="button"
             onClick={handleSelectAllToggle}
             className="flex items-center gap-1.5 text-xs text-ink-secondary hover:text-ink-primary transition-colors"
           >
-            <Checkbox checked={allVisibleSelected} indeterminate={selected.size > 0 && !allVisibleSelected} />
+            <Checkbox checked={allVisibleSelected} indeterminate={someVisibleSelected} />
             <span>
               {allVisibleSelected ? 'Deselect all' : 'Select all'}
               {isSearching ? ' matching' : ''}
             </span>
           </button>
 
-          {selected.size > 0 && (
-            <span className="text-xs text-ink-secondary">
-              <span className="font-medium text-ink-primary">{selected.size}</span>{' '}
-              selected
-            </span>
-          )}
+          <span className="text-xs text-ink-muted">
+            {selected.size > 0 ? (
+              <>
+                <span className="font-medium text-ink-primary">{selected.size}</span>
+                {' / '}
+                {allFiles.length} selected
+              </>
+            ) : (
+              `${allFiles.length} file${allFiles.length === 1 ? '' : 's'}`
+            )}
+          </span>
         </div>
       </div>
 
       {/* File list */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto" role="tree" aria-label="Markdown files">
         {visibleNodes.length === 0 ? (
           <div className="py-6 text-center text-xs text-ink-muted">
             No Markdown files match "{query}"
           </div>
         ) : isSearching ? (
-          // Flat search results
           <div className="py-1">
             {visibleNodes.map((node) => (
               <FileRow
@@ -109,7 +128,6 @@ export function FileExplorer({
             ))}
           </div>
         ) : (
-          // Tree view
           <div className="py-1">
             {visibleNodes.map((node) =>
               node.type === 'dir' ? (
@@ -118,7 +136,10 @@ export function FileExplorer({
                   node={node}
                   selected={selected}
                   onToggle={onToggle}
+                  onSelectMany={onSelectMany}
+                  onDeselectMany={onDeselectMany}
                   depth={0}
+                  initialExpandedPath={initialExpandedPath}
                 />
               ) : (
                 <FileRow
@@ -144,48 +165,95 @@ interface DirRowProps {
   node: TreeNode;
   selected: Set<string>;
   onToggle: (path: string) => void;
+  onSelectMany: (paths: string[]) => void;
+  onDeselectMany: (paths: string[]) => void;
   depth: number;
+  initialExpandedPath?: string | null;
 }
 
-function DirRow({ node, selected, onToggle, depth }: DirRowProps) {
-  const [expanded, setExpanded] = useState(depth === 0);
+function shouldExpandInitially(
+  dirPath: string,
+  depth: number,
+  initialExpandedPath?: string | null,
+): boolean {
+  if (depth === 0) return true;
+  if (!initialExpandedPath) return false;
+  return (
+    initialExpandedPath === dirPath ||
+    initialExpandedPath.startsWith(`${dirPath}/`)
+  );
+}
+
+function DirRow({
+  node,
+  selected,
+  onToggle,
+  onSelectMany,
+  onDeselectMany,
+  depth,
+  initialExpandedPath,
+}: DirRowProps) {
+  const [expanded, setExpanded] = useState(() =>
+    shouldExpandInitially(node.path, depth, initialExpandedPath),
+  );
 
   const dirFiles = getAllFilesInDir(node);
-  const selectedCount = dirFiles.filter((f) => selected.has(f.path)).length;
-  const allSelected = dirFiles.length > 0 && selectedCount === dirFiles.length;
+  const dirPaths = dirFiles.map((f) => f.path);
+  const selectedCount = dirPaths.filter((p) => selected.has(p)).length;
+  const allSelected = dirPaths.length > 0 && selectedCount === dirPaths.length;
   const someSelected = selectedCount > 0 && !allSelected;
 
+  function handleFolderCheckboxClick() {
+    if (allSelected) {
+      onDeselectMany(dirPaths);
+    } else {
+      onSelectMany(dirPaths);
+    }
+  }
+
   return (
-    <div>
-      <button
-        onClick={() => setExpanded((e) => !e)}
-        className="flex items-center w-full px-3 py-1 gap-1.5 hover:bg-surface-1 group text-left"
+    <div role="treeitem" aria-expanded={expanded}>
+      <div
+        className="flex items-center w-full pr-3 py-1 gap-1.5 hover:bg-surface-1 group"
         style={{ paddingLeft: `${12 + depth * 14}px` }}
       >
-        {/* Expand/collapse chevron */}
-        <ChevronIcon
-          className={`w-3 h-3 text-ink-muted flex-shrink-0 transition-transform ${expanded ? 'rotate-90' : ''}`}
-        />
-        <FolderIcon className="w-3.5 h-3.5 text-ink-muted flex-shrink-0" />
-        <span className="text-sm text-ink-primary flex-1 truncate font-medium">
-          {node.name}
-        </span>
-        {someSelected || allSelected ? (
-          <span className="text-2xs text-ink-muted flex-shrink-0">
-            {selectedCount}/{dirFiles.length}
-          </span>
-        ) : (
-          <span className="text-2xs text-ink-muted flex-shrink-0 opacity-0 group-hover:opacity-100">
-            {dirFiles.length}
-          </span>
-        )}
-        {(allSelected || someSelected) && (
+        <button
+          type="button"
+          onClick={handleFolderCheckboxClick}
+          className="flex items-center justify-center p-0.5 rounded hover:bg-surface-2"
+          aria-label={`${allSelected ? 'Deselect' : 'Select'} all files in ${node.name}`}
+        >
           <Checkbox checked={allSelected} indeterminate={someSelected} />
-        )}
-      </button>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setExpanded((e) => !e)}
+          className="flex items-center flex-1 min-w-0 gap-1.5 text-left"
+        >
+          <ChevronIcon
+            className={`w-3 h-3 text-ink-muted flex-shrink-0 transition-transform ${
+              expanded ? 'rotate-90' : ''
+            }`}
+          />
+          <FolderIcon className="w-3.5 h-3.5 text-ink-muted flex-shrink-0" />
+          <span className="text-sm text-ink-primary flex-1 truncate font-medium">
+            {node.name}
+          </span>
+          {someSelected || allSelected ? (
+            <span className="text-2xs text-ink-muted flex-shrink-0">
+              {selectedCount}/{dirFiles.length}
+            </span>
+          ) : (
+            <span className="text-2xs text-ink-muted flex-shrink-0 opacity-0 group-hover:opacity-100">
+              {dirFiles.length}
+            </span>
+          )}
+        </button>
+      </div>
 
       {expanded && node.children && (
-        <div>
+        <div role="group">
           {node.children.map((child) =>
             child.type === 'dir' ? (
               <DirRow
@@ -193,7 +261,10 @@ function DirRow({ node, selected, onToggle, depth }: DirRowProps) {
                 node={child}
                 selected={selected}
                 onToggle={onToggle}
+                onSelectMany={onSelectMany}
+                onDeselectMany={onDeselectMany}
                 depth={depth + 1}
+                initialExpandedPath={initialExpandedPath}
               />
             ) : (
               <FileRow
@@ -223,6 +294,9 @@ interface FileRowProps {
 function FileRow({ node, selected, onToggle, depth, showFullPath }: FileRowProps) {
   return (
     <button
+      type="button"
+      role="treeitem"
+      aria-selected={selected}
       onClick={() => onToggle(node.path)}
       className={`flex items-center w-full px-3 py-1 gap-2 hover:bg-surface-1 text-left group ${
         selected ? 'bg-accent-subtle' : ''
@@ -275,7 +349,13 @@ function Checkbox({
     >
       {checked && (
         <svg width="8" height="8" viewBox="0 0 8 8" fill="none">
-          <path d="M1.5 4L3.5 6L6.5 2" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          <path
+            d="M1.5 4L3.5 6L6.5 2"
+            stroke="white"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         </svg>
       )}
       {indeterminate && !checked && (
@@ -296,7 +376,14 @@ function SearchIcon({ className }: { className?: string }) {
 function ChevronIcon({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 12 12" fill="currentColor">
-      <path d="M4.5 2.5L8 6l-3.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <path
+        d="M4.5 2.5L8 6l-3.5 3.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
     </svg>
   );
 }

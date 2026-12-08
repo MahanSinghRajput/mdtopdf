@@ -28,15 +28,28 @@ export function ExportBar({
   return (
     <div className="flex-shrink-0 border-t border-border bg-surface-0 px-3 py-2.5 flex items-center gap-2">
       {currentFile && !hasSelection && (
-        <Button
-          variant="primary"
-          size="md"
-          className="flex-1"
-          onClick={() => onExport([currentFile])}
-          loading={exporting}
-        >
-          Export this file
-        </Button>
+        <>
+          <Button
+            variant="primary"
+            size="md"
+            className="flex-1"
+            onClick={() => onExport([currentFile])}
+            loading={exporting}
+          >
+            Export this file
+          </Button>
+          {allFiles.length > 1 && (
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => onExport(allFiles)}
+              loading={exporting}
+              title={`Export all ${allFiles.length} files`}
+            >
+              All ({allFiles.length})
+            </Button>
+          )}
+        </>
       )}
 
       {hasSelection && (

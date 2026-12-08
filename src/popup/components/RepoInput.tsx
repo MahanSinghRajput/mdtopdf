@@ -62,7 +62,8 @@ export function RepoInput({ onRepoDetected, initialUrl = '' }: RepoInputProps) {
       <form onSubmit={handleSubmit} className="flex flex-col gap-2">
         <Input
           id={inputId}
-          type="url"
+          type="text"
+          inputMode="url"
           placeholder="https://github.com/owner/repo"
           value={value}
           onChange={handleChange}

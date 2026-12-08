@@ -9,27 +9,40 @@ interface RepoInfoProps {
 
 /**
  * Compact repository identity strip shown below the header.
- * Branch shown here may be the API-resolved default, not the parsed URL branch.
+ * Displays owner, repo name, branch, optional directory subpath, and clickable repo URL.
  */
 export function RepoInfo({ parsed, onChangeRepo }: RepoInfoProps) {
   const repoUrl = `https://github.com/${parsed.owner}/${parsed.repo}`;
 
   return (
     <div className="px-3 py-2 flex items-center justify-between gap-2 bg-surface-1 border-b border-border-subtle">
-      <div className="min-w-0 flex flex-col">
+      <div className="min-w-0 flex flex-col gap-0.5">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <a
+            href={repoUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="text-sm font-medium text-ink-primary hover:text-accent truncate leading-snug"
+            title={repoUrl}
+          >
+            {parsed.owner}/<strong className="font-semibold">{parsed.repo}</strong>
+          </a>
+          {parsed.branch && (
+            <span className="text-2xs px-1.5 py-px rounded bg-surface-2 text-ink-secondary font-mono flex-shrink-0">
+              {parsed.branch}
+            </span>
+          )}
+        </div>
+
         <a
           href={repoUrl}
           target="_blank"
           rel="noreferrer"
-          className="text-sm font-medium text-ink-primary hover:text-accent truncate leading-snug"
+          className="text-2xs text-ink-muted hover:text-accent truncate leading-tight"
         >
-          {parsed.owner}/<strong className="font-semibold">{parsed.repo}</strong>
+          {repoUrl}
+          {parsed.dirPath ? `/${parsed.dirPath}` : ''}
         </a>
-        {parsed.branch && (
-          <span className="text-xs text-ink-muted font-mono leading-tight mt-px">
-            {parsed.branch}
-          </span>
-        )}
       </div>
 
       <Button variant="ghost" size="sm" onClick={onChangeRepo} className="flex-shrink-0">

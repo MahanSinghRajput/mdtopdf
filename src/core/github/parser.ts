@@ -37,16 +37,54 @@ export function parseGitHubUrl(raw: string): GitHubUrlResult {
     return { valid: false, reason: 'URL must include a repository path (github.com/owner/repo).' };
   }
 
-  const [owner, repo, verb, branch, ...rest] = segments;
+  const [owner, rawRepo, verb, rawBranch, ...rest] = segments;
+
+  const RESERVED_OWNER_PATHS = new Set([
+    'settings',
+    'orgs',
+    'organizations',
+    'marketplace',
+    'explore',
+    'topics',
+    'trending',
+    'collections',
+    'events',
+    'sponsors',
+    'features',
+    'enterprise',
+    'pricing',
+    'login',
+    'signup',
+    'search',
+    'pulls',
+    'issues',
+    'notifications',
+    'codespaces',
+    'copilot',
+  ]);
+
+  if (RESERVED_OWNER_PATHS.has(owner.toLowerCase())) {
+    return { valid: false, reason: 'URL does not point to a GitHub repository.' };
+  }
+
+  const repo = !verb ? rawRepo.replace(/\.git$/i, '') : rawRepo;
 
   // Validate owner/repo names (GitHub allows alphanumeric, hyphens, underscores, dots).
   const namePattern = /^[a-zA-Z0-9._-]+$/;
-  if (!namePattern.test(owner) || !namePattern.test(repo)) {
+  if (!namePattern.test(owner) || !repo || !namePattern.test(repo)) {
     return { valid: false, reason: 'Invalid repository owner or name.' };
   }
 
   if (!verb) {
-    return { valid: true, owner, repo, branch: null, filePath: null, pageType: 'repo' };
+    return {
+      valid: true,
+      owner,
+      repo,
+      branch: null,
+      filePath: null,
+      dirPath: null,
+      pageType: 'repo',
+    };
   }
 
   if (verb !== 'tree' && verb !== 'blob') {
@@ -57,21 +95,41 @@ export function parseGitHubUrl(raw: string): GitHubUrlResult {
       repo,
       branch: null,
       filePath: null,
+      dirPath: null,
       pageType: 'unknown',
     };
   }
 
-  if (!branch) {
+  if (!rawBranch) {
     return { valid: false, reason: 'URL is missing a branch name.' };
   }
 
+  const branch = safeDecodeURIComponent(rawBranch);
+
   if (verb === 'blob') {
-    const filePath = rest.join('/') || null;
-    return { valid: true, owner, repo, branch, filePath, pageType: 'blob' };
+    const filePath = rest.map((s) => safeDecodeURIComponent(s)).join('/') || null;
+    return {
+      valid: true,
+      owner,
+      repo,
+      branch,
+      filePath,
+      dirPath: null,
+      pageType: 'blob',
+    };
   }
 
   // verb === 'tree'
-  return { valid: true, owner, repo, branch, filePath: null, pageType: 'tree' };
+  const dirPath = rest.map((s) => safeDecodeURIComponent(s)).join('/') || null;
+  return {
+    valid: true,
+    owner,
+    repo,
+    branch,
+    filePath: null,
+    dirPath,
+    pageType: 'tree',
+  };
 }
 
 /**
@@ -105,31 +163,57 @@ export function isMarkdownPath(path: string): boolean {
  *
  * @param imageSrc    The src attribute from the Markdown, e.g. "../assets/logo.png"
  * @param mdFilePath  The Markdown file's path from repo root, e.g. "docs/guide.md"
- * @returns           Resolved path from repo root, e.g. "assets/logo.png"
- *                    Returns null for external URLs (http/https/data).
+ * @returns           Decoded, normalized path from repo root, e.g. "assets/logo.png"
+ *                    Returns null for external URLs (http/https/data) or empty/anchor-only src.
  */
 export function resolveRelativeImagePath(
   imageSrc: string,
   mdFilePath: string,
 ): string | null {
-  // External or data URLs — leave unchanged.
-  if (/^(https?:|data:|\/\/)/i.test(imageSrc)) return null;
+  const trimmed = imageSrc.trim();
+  if (!trimmed || trimmed.startsWith('#')) return null;
+
+  // External, protocol-relative, or inline URLs — leave unchanged.
+  if (/^(https?:|data:|blob:|\/\/)/i.test(trimmed)) return null;
 
   // Treat the Markdown file's directory as the base.
   // e.g. "docs/guide.md" → base = "docs/"
-  const mdDir = mdFilePath.includes('/')
-    ? mdFilePath.slice(0, mdFilePath.lastIndexOf('/') + 1)
+  const normalizedMdPath = mdFilePath.replace(/^\/+/, '');
+  const mdDir = normalizedMdPath.includes('/')
+    ? normalizedMdPath.slice(0, normalizedMdPath.lastIndexOf('/') + 1)
     : '';
 
   // Join and normalize using the URL constructor with a fake base.
-  // This handles ../ and ./ correctly without Node.js path module.
+  // This handles ../, ./, and leading / (repo root) cleanly.
   const fakeBase = `https://x.invalid/${mdDir}`;
   try {
-    const resolved = new URL(imageSrc, fakeBase);
-    // Strip the fake origin prefix and leading slash.
-    return resolved.pathname.slice(1); // e.g. "assets/logo.png"
+    const resolved = new URL(trimmed, fakeBase);
+    // Only accept paths that stayed on our fake host.
+    if (resolved.hostname !== 'x.invalid') return null;
+
+    // Strip leading slash and decode percent-encoded segments so downstream
+    // buildRawGitHubUrl encodes them exactly once without double-encoding %20.
+    const rawPath = resolved.pathname.slice(1);
+    if (!rawPath) return null;
+
+    return rawPath
+      .split('/')
+      .map((seg) => safeDecodeURIComponent(seg))
+      .join('/');
   } catch {
     return null;
+  }
+}
+
+/**
+ * Safely decode a URI component, returning the original string if malformed
+ * (e.g. a literal "%" character in a filename).
+ */
+export function safeDecodeURIComponent(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
   }
 }
 
@@ -142,8 +226,61 @@ export function buildRawGitHubUrl(
   branch: string,
   filePath: string,
 ): string {
-  const encoded = filePath.split('/').map(encodeURIComponent).join('/');
-  return `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${encoded}`;
+  const encodedPath = filePath
+    .replace(/^\/+/, '')
+    .split('/')
+    .map((seg) => encodeURIComponent(safeDecodeURIComponent(seg)))
+    .join('/');
+  const encodedBranch = branch
+    .split('/')
+    .map((seg) => encodeURIComponent(safeDecodeURIComponent(seg)))
+    .join('/');
+  return `https://raw.githubusercontent.com/${owner}/${repo}/${encodedBranch}/${encodedPath}`;
+}
+
+/**
+ * Resolve a relative link (href) from a Markdown file's location to a GitHub
+ * web URL (blob/tree), preserving query strings and #fragments.
+ * Returns null for absolute URLs, mailto/tel links, or same-document #anchors.
+ */
+export function resolveRelativeLinkUrl(
+  href: string,
+  owner: string,
+  repo: string,
+  branch: string,
+  mdFilePath: string,
+): string | null {
+  const trimmed = href.trim();
+  if (!trimmed || trimmed.startsWith('#')) return null;
+  if (/^(https?:|mailto:|tel:|data:|javascript:|\/\/)/i.test(trimmed)) return null;
+
+  const normalizedMdPath = mdFilePath.replace(/^\/+/, '');
+  const mdDir = normalizedMdPath.includes('/')
+    ? normalizedMdPath.slice(0, normalizedMdPath.lastIndexOf('/') + 1)
+    : '';
+
+  const fakeBase = `https://x.invalid/${mdDir}`;
+  try {
+    const resolved = new URL(trimmed, fakeBase);
+    if (resolved.hostname !== 'x.invalid') return null;
+
+    const repoPath = resolved.pathname.slice(1);
+    if (!repoPath) {
+      return `${GITHUB_ORIGIN}/${owner}/${repo}/tree/${branch}${resolved.hash}`;
+    }
+
+    const encodedPath = repoPath
+      .split('/')
+      .map((seg) => encodeURIComponent(safeDecodeURIComponent(seg)))
+      .join('/');
+
+    // Use /blob/ by default (GitHub redirects /blob/ for directories to /tree/ automatically,
+    // except trailing slash clearly indicates a directory).
+    const verb = repoPath.endsWith('/') ? 'tree' : 'blob';
+    return `${GITHUB_ORIGIN}/${owner}/${repo}/${verb}/${branch}/${encodedPath}${resolved.search}${resolved.hash}`;
+  } catch {
+    return null;
+  }
 }
 
 /**
